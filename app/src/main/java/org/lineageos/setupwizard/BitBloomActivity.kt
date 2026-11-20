@@ -48,10 +48,13 @@ class BitBloomActivity : BaseSetupWizardActivity() {
     private val d by lazy { resources.displayMetrics.density }
     private fun dp(v: Float) = (v * d).toInt()
     private fun c(id: Int, fb: Long) = BloomShapes.color(this, id, fb.toInt())
-    private val accent by lazy { c(android.R.color.system_accent1_200, 0xFFD0BCFF) }
-    private val onAccent by lazy { c(android.R.color.system_accent1_900, 0xFF21005D) }
-    private val tonal by lazy { c(android.R.color.system_neutral2_800, 0xFF332D41) }
-    private val muted by lazy { c(android.R.color.system_neutral2_200, 0xFFCAC4D0) }
+    // always Bloom lilac on these pages (at first boot Android's own colors are still teal)
+    private val accent = 0xFFD0BCFF.toInt()
+    private val onAccent = 0xFF21005D.toInt()
+    private val tonal = 0xFF2E2840.toInt()
+    private val muted = 0xFFCAC4D0.toInt()
+    private val deepLilac = 0xFF4F378B.toInt()
+    private val midLilac = 0xFF7F67BE.toInt()
     private val spinners = mutableListOf<ValueAnimator>()
 
     private val page: String
@@ -61,7 +64,23 @@ class BitBloomActivity : BaseSetupWizardActivity() {
         super.onCreate(savedInstanceState)
         window.statusBarColor = Color.TRANSPARENT
         window.navigationBarColor = Color.TRANSPARENT
-        val root = FrameLayout(this).apply { background = BloomBackground(this@BitBloomActivity) }
+        val root = FrameLayout(this).apply {
+            background = android.graphics.drawable.LayerDrawable(arrayOf(
+                GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0xFF2A1B52.toInt(), 0xFF141020.toInt(), 0xFF0E0B16.toInt())),
+                GradientDrawable().apply {
+                    gradientType = GradientDrawable.RADIAL_GRADIENT
+                    gradientRadius = 900f
+                    setGradientCenter(0.2f, 0.05f)
+                    colors = intArrayOf(0x887F67BE.toInt(), 0x007F67BE)
+                },
+                GradientDrawable().apply {
+                    gradientType = GradientDrawable.RADIAL_GRADIENT
+                    gradientRadius = 800f
+                    setGradientCenter(0.95f, 0.95f)
+                    colors = intArrayOf(0x66B0447A.toInt(), 0x00B0447A)
+                },
+            ))
+        }
         setContentView(root)
         // no Google apps on this build: no Google sign-in page
         if (page == "BIT_GOOGLE" && runCatching { packageManager.getPackageInfo("com.google.android.gms", 0) }.isFailure) {
@@ -182,8 +201,8 @@ class BitBloomActivity : BaseSetupWizardActivity() {
 
     private fun hello(root: FrameLayout) {
         val stack = FrameLayout(this)
-        stack.addView(cookie(270, c(android.R.color.system_accent1_700, 0xFF4F378B)), FrameLayout.LayoutParams(dp(270f), dp(270f), Gravity.CENTER))
-        stack.addView(cookie(180, c(android.R.color.system_accent1_400, 0xFF7F67BE), lobes = 4), FrameLayout.LayoutParams(dp(180f), dp(180f), Gravity.CENTER))
+        stack.addView(cookie(270, deepLilac), FrameLayout.LayoutParams(dp(270f), dp(270f), Gravity.CENTER))
+        stack.addView(cookie(180, midLilac, lobes = 4), FrameLayout.LayoutParams(dp(180f), dp(180f), Gravity.CENTER))
         stack.addView(cookie(100, accent, lobes = 12, content = text("hi", 34f, onAccent, true)), FrameLayout.LayoutParams(dp(100f), dp(100f), Gravity.CENTER))
         root.addView(stack, FrameLayout.LayoutParams(dp(280f), dp(280f), Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(120f) })
         listOf("hola" to Pair(36f, 420f), "bonjour" to Pair(270f, 110f), "こんにちは" to Pair(46f, 96f), "ciao" to Pair(300f, 380f)).forEach { (w, p) ->
@@ -313,10 +332,26 @@ class BitBloomActivity : BaseSetupWizardActivity() {
         if (page == "BIT_GOOGLE") signIn() else super.onNextPressed()
     }
 
+    private val addAccount = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { nextAction(RESULT_OK) }
+    private var signingIn = false
+
     private fun signIn() {
+        if (signingIn) return
+        signingIn = true
+        // Google's own sign-in, the way Settings opens it
+        val viaSettings = runCatching {
+            addAccount.launch(Intent("android.settings.ADD_ACCOUNT_SETTINGS")
+                .putExtra("account_types", arrayOf("com.google"))
+                .putExtra("firstRun", true))
+        }.isSuccess
+        if (viaSettings) return
         runCatching {
             AccountManager.get(this).addAccount("com.google", null, null, null, this, { nextAction(RESULT_OK) }, null)
-        }.onFailure { nextAction(RESULT_OK) }
+        }.onFailure {
+            android.widget.Toast.makeText(this, "You can sign in later in Settings › Accounts", android.widget.Toast.LENGTH_LONG).show()
+            nextAction(RESULT_OK)
+        }
     }
 
     private fun done(root: FrameLayout) {

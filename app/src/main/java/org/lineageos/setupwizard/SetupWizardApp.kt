@@ -67,6 +67,18 @@ class SetupWizardApp : Application() {
         // bitDroid: bitDroid's own setup always runs (Wi-Fi, PIN, face, Google sign-in included),
         // so Google's setup is switched off before it can take over
         if (Settings.Secure.getInt(contentResolver, Settings.Secure.USER_SETUP_COMPLETE, 0) == 0) {
+            // bitDroid lilac from the very first screen (otherwise Android starts out teal until
+            // it reads the wallpaper); "From wallpaper" on the Make it yours page switches back
+            runCatching {
+                val cur = Settings.Secure.getString(contentResolver, "theme_customization_overlay_packages")
+                if (cur.isNullOrBlank() || cur == "{}") {
+                    Settings.Secure.putString(contentResolver, "theme_customization_overlay_packages",
+                        "{\"android.theme.customization.color_source\":\"preset\"," +
+                            "\"android.theme.customization.system_palette\":\"B69DF8\"," +
+                            "\"android.theme.customization.accent_color\":\"B69DF8\"," +
+                            "\"android.theme.customization.theme_style\":\"TONAL_SPOT\"}")
+                }
+            }
             runCatching {
                 packageManager.setApplicationEnabledSetting("com.google.android.setupwizard",
                     android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED, 0)
