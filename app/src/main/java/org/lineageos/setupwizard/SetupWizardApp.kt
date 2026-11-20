@@ -64,6 +64,14 @@ class SetupWizardApp : Application() {
         }
         statusBarManager = SetupWizardUtils.disableStatusBar(this)
         handler.postDelayed(radioTimeoutRunnable, RADIO_READY_TIMEOUT.toLong())
+        // bitDroid: bitDroid's own setup always runs (Wi-Fi, PIN, face, Google sign-in included),
+        // so Google's setup is switched off before it can take over
+        if (Settings.Secure.getInt(contentResolver, Settings.Secure.USER_SETUP_COMPLETE, 0) == 0) {
+            runCatching {
+                packageManager.setApplicationEnabledSetting("com.google.android.setupwizard",
+                    android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED, 0)
+            }
+        }
         if (SetupWizardUtils.hasGMS(this)) {
             SetupWizardUtils.disableHome(this)
             if (SetupWizardUtils.isOwner()) {

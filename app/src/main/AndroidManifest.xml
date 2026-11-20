@@ -80,7 +80,7 @@
             android:windowSoftInputMode="stateAlwaysHidden"
             android:theme="@style/NoDisplay">
 
-            <intent-filter android:priority="9">
+            <intent-filter android:priority="1000">
                 <action android:name="android.intent.action.MAIN" />
                 <action android:name="android.intent.action.DEVICE_INITIALIZATION_WIZARD" />
                 <category android:name="android.intent.category.HOME" />
@@ -298,6 +298,25 @@
             android:windowSoftInputMode="stateAlwaysHidden">
             <intent-filter>
                 <action android:name="org.lineageos.setupwizard.THEME_SETTINGS" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
+        <!-- bitDroid Bloom setup pages -->
+        <activity
+            android:name=".BitBloomActivity"
+            android:label="@string/activity_label_empty"
+            android:configChanges="mcc|mnc"
+            android:immersive="true"
+            android:exported="true"
+            android:windowSoftInputMode="stateAlwaysHidden">
+            <intent-filter>
+                <action android:name="org.lineageos.setupwizard.BIT_HELLO" />
+                <action android:name="org.lineageos.setupwizard.BIT_YOURS" />
+                <action android:name="org.lineageos.setupwizard.BIT_HOME" />
+                <action android:name="org.lineageos.setupwizard.BIT_FEATURES" />
+                <action android:name="org.lineageos.setupwizard.BIT_GOOGLE" />
+                <action android:name="org.lineageos.setupwizard.BIT_DONE" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>

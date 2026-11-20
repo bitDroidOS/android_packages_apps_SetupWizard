@@ -15,7 +15,7 @@
 
     <WizardAction
         id="welcome"
-        wizard:uri="intent:#Intent;action=org.lineageos.setupwizard.LINEAGE_WELCOME;end">
+        wizard:uri="intent:#Intent;action=org.lineageos.setupwizard.BIT_HELLO;end">
         <result
             wizard:name="skip"
             wizard:resultCode="1" />
@@ -31,7 +31,7 @@
     <WizardAction
         id="network_setup"
         wizard:uri="intent:#Intent;action=org.lineageos.setupwizard.LINEAGE_NETWORK_SETUP;end">
-        <result wizard:action="sim_missing" />
+        <result wizard:action="bit_google" />
     </WizardAction>
 
     <WizardAction
@@ -90,18 +90,42 @@
 
     <WizardAction
         id="theme_settings"
-        wizard:uri="intent:#Intent;action=org.lineageos.setupwizard.THEME_SETTINGS;end">
-        <result wizard:action="navigation_settings" />
+        wizard:uri="intent:#Intent;action=org.lineageos.setupwizard.BIT_YOURS;end">
+        <result wizard:action="bit_home" />
     </WizardAction>
 
     <WizardAction
         id="navigation_settings"
         wizard:uri="intent:#Intent;action=org.lineageos.setupwizard.NAVIGATION_SETTINGS;end">
-        <result wizard:action="finish" />
+        <result wizard:action="bit_done" />
     </WizardAction>
 
     <WizardAction
         id="finish"
         wizard:uri="intent:#Intent;action=org.lineageos.setupwizard.LINEAGE_SETUP_COMPLETE;end" />
+
+    <WizardAction
+        id="bit_google"
+        wizard:uri="intent:#Intent;action=org.lineageos.setupwizard.BIT_GOOGLE;end">
+        <result wizard:action="sim_missing" />
+    </WizardAction>
+
+    <WizardAction
+        id="bit_home"
+        wizard:uri="intent:#Intent;action=org.lineageos.setupwizard.BIT_HOME;end">
+        <result wizard:action="bit_features" />
+    </WizardAction>
+
+    <WizardAction
+        id="bit_features"
+        wizard:uri="intent:#Intent;action=org.lineageos.setupwizard.BIT_FEATURES;end">
+        <result wizard:action="navigation_settings" />
+    </WizardAction>
+
+    <WizardAction
+        id="bit_done"
+        wizard:uri="intent:#Intent;action=org.lineageos.setupwizard.BIT_DONE;end">
+        <result wizard:action="finish" />
+    </WizardAction>
 
 </WizardScript>
