@@ -633,8 +633,13 @@ class BitBloomActivity : BaseSetupWizardActivity() {
 
     // Screen lock ------------------------------------------------------------
 
+    // back from Android's own lock / fingerprint / face screens: redraw the page in place (a
+    // recreate() here used to drop us back on the PIN pad)
+    private var lockRoot: FrameLayout? = null
     private val biometric = registerForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { recreate() }
+        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) {
+        lockRoot?.let { rebuildLock(it) } ?: recreate()
+    }
 
     private fun isSecure() = runCatching {
         getSystemService(android.app.KeyguardManager::class.java).isDeviceSecure
@@ -642,19 +647,29 @@ class BitBloomActivity : BaseSetupWizardActivity() {
 
     // the PIN made (or typed) on this page, kept in memory only while setup runs, so fingerprint
     // and face can be added on our own pages without asking for it again
-    private var setPin: String? = null
-    private var fpDone = false
-    private var faceDone = false
+    // kept in the process (not the activity) so a recreate can't lose it
+    private var setPin: String?
+        get() = keptPin
+        set(v) { keptPin = v }
+    private val fpDone get() = runCatching {
+        getSystemService(android.hardware.fingerprint.FingerprintManager::class.java)?.hasEnrolledFingerprints() == true
+    }.getOrDefault(false)
+    private val faceDone get() = runCatching {
+        val fm = getSystemService(android.hardware.face.FaceManager::class.java) ?: return@runCatching false
+        fm.javaClass.methods.firstOrNull { it.name == "hasEnrolledTemplates" && it.parameterTypes.isEmpty() }
+            ?.invoke(fm) as? Boolean ?: false
+    }.getOrDefault(false)
     private var bioSession: org.lineageos.setupwizard.util.BitBiometrics.Session? = null
 
     private fun rebuildLock(root: FrameLayout) { root.removeAllViews(); lock(root) }
 
-    private fun lock(root: FrameLayout) = page(root, 5, "Screen lock", when {
-            isSecure() && setPin != null -> "Your phone is protected. Add your fingerprint and face for quick unlocks."
-            isSecure() -> "Enter your PIN to add your fingerprint and face."
-            else -> "Make a PIN to protect your phone. Then add your fingerprint and face."
-        }) {
-        if (isSecure() && setPin != null) {
+    private fun lock(root: FrameLayout) = page(root, 5, "Screen lock",
+        if (isSecure()) "Your phone is protected. Add your fingerprint and face for quick unlocks."
+        else "Make a PIN to protect your phone. Then add your fingerprint and face.") {
+        lockRoot = root
+        // once there's a screen lock this page never asks for a PIN again: it shows the
+        // fingerprint and face cards (Android asks for the PIN itself if we don't have it)
+        if (isSecure()) {
             addView(FrameLayout(context).apply {
                 addView(cookie(150, accent, content = text("✓", 54f, onAccent, true)), FrameLayout.LayoutParams(dp(150f), dp(150f), Gravity.CENTER))
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(180f)))
@@ -693,7 +708,6 @@ class BitBloomActivity : BaseSetupWizardActivity() {
         fun submit() {
             val pin = entered.toString()
             if (pin.length < 4) { shake(); return }
-            if (isSecure()) { setPin = pin; rebuildLock(root); return }
             if (first == null) {
                 first = pin; entered.clear(); drawDots(); prompt.text = "Enter it again to confirm"
                 return
@@ -828,7 +842,6 @@ class BitBloomActivity : BaseSetupWizardActivity() {
                 }
                 override fun onFinished() {
                     bioSession = null
-                    fpDone = true
                     ring.animate().alpha(0f).setDuration(200).start()
                     celebrate(over, title, help, "Fingerprint") { root.removeView(over); rebuildLock(root) }
                 }
@@ -870,7 +883,6 @@ class BitBloomActivity : BaseSetupWizardActivity() {
             }
             override fun onFinished() {
                 bioSession = null
-                faceDone = true
                 frame.animate().alpha(0f).setDuration(200).start()
                 celebrate(over, title, help, "Face") { root.removeView(over); rebuildLock(root) }
             }
@@ -918,6 +930,7 @@ class BitBloomActivity : BaseSetupWizardActivity() {
     }
 
     private fun done(root: FrameLayout) {
+        keptPin = null // setup is over: forget the PIN
         listOf(Triple(70, 0xFFB69DF8, 9), Triple(50, 0xFFF48FB1, 4), Triple(40, 0xFF7FD8BE, 12), Triple(60, 0xFFFFB26B, 4),
             Triple(34, 0xFF8AB4F8, 9)).forEachIndexed { i, (s, col, lobes) ->
             val v = cookie(s, col.toInt(), lobes)
@@ -940,5 +953,10 @@ class BitBloomActivity : BaseSetupWizardActivity() {
         root.addView(pill("Start using bitDroid", true) { nextAction(RESULT_OK) }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM).apply {
             leftMargin = dp(24f); rightMargin = dp(24f); bottomMargin = dp(34f)
         })
+    }
+
+    companion object {
+        /** The PIN made on the lock page, in memory only until setup ends. */
+        private var keptPin: String? = null
     }
 }
