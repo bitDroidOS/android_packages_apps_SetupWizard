@@ -82,6 +82,13 @@ class BitBloomActivity : BaseSetupWizardActivity() {
             ))
         }
         setContentView(root)
+        // system back gesture does the same as our back arrow
+        onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (page == "BIT_HELLO") return
+                goBack()
+            }
+        })
         // no Google apps on this build: no Google sign-in page
         if (page == "BIT_GOOGLE" && runCatching { packageManager.getPackageInfo("com.google.android.gms", 0) }.isFailure) {
             nextAction(RESULT_OK)
@@ -100,6 +107,38 @@ class BitBloomActivity : BaseSetupWizardActivity() {
             "BIT_LOCK" -> lock(root)
             else -> done(root)
         }
+    }
+
+    private val previousOf = mapOf(
+        "locale" to "welcome", "network_setup" to "locale", "bit_google" to "network_setup",
+        "datetime" to "bit_google", "location_settings" to "datetime",
+        "lockscreen_settings" to "location_settings", "theme_settings" to "lockscreen_settings",
+        "bit_home" to "theme_settings", "bit_features" to "bit_home", "bit_done" to "bit_features",
+    )
+    private val pageOf = mapOf(
+        "welcome" to "BIT_HELLO", "locale" to "BIT_LANG", "network_setup" to "BIT_WIFI",
+        "bit_google" to "BIT_GOOGLE", "datetime" to "BIT_TIME", "location_settings" to "BIT_PRIVACY",
+        "lockscreen_settings" to "BIT_LOCK", "theme_settings" to "BIT_YOURS", "bit_home" to "BIT_HOME",
+        "bit_features" to "BIT_FEATURES", "bit_done" to "BIT_DONE",
+    )
+
+    private fun goBack() {
+        val bundle = intent?.getBundleExtra(EXTRA_WIZARD_BUNDLE)
+        val here = bundle?.getString(EXTRA_ACTION_ID)
+        var prev = here?.let { previousOf[it] }
+        // no Google apps: the Google page skips itself, so going back skips it too
+        if (prev == "bit_google" && runCatching { packageManager.getPackageInfo("com.google.android.gms", 0) }.isFailure) {
+            prev = previousOf[prev]
+        }
+        val target = prev?.let { pageOf[it] }
+        if (bundle == null || prev == null || target == null) {
+            finish(); return
+        }
+        val back = Intent(intent).setAction("org.lineageos.setupwizard.$target")
+            .putExtra(EXTRA_WIZARD_BUNDLE, Bundle(bundle).apply { putString(EXTRA_ACTION_ID, prev) })
+        back.flags = 0
+        runCatching { startActivity(back) }
+        finish()
     }
 
     override fun onDestroy() {
@@ -173,7 +212,7 @@ class BitBloomActivity : BaseSetupWizardActivity() {
         }
         setOnClickListener {
             it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-            if (onBack != null) onBack() else onBackPressedDispatcher.onBackPressed()
+            if (onBack != null) onBack() else goBack()
         }
     }
 
@@ -457,6 +496,7 @@ class BitBloomActivity : BaseSetupWizardActivity() {
         if (wm == null) { addView(card("!", "No Wi-Fi here", "You can keep going")); return@page }
         runCatching { if (!wm.isWifiEnabled) @Suppress("DEPRECATION") wm.setWifiEnabled(true) }
         val status = text("Looking for networks…", 13f, muted).apply { setPadding(dp(4f), 0, 0, dp(4f)) }
+        var lastConnected: String? = null
         addView(status)
         val list = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         addView(list)
@@ -470,7 +510,11 @@ class BitBloomActivity : BaseSetupWizardActivity() {
                 .filter { !it.SSID.isNullOrEmpty() }
                 .groupBy { it.SSID }.map { (_, v) -> v.maxBy { it.level } }
                 .sortedWith(compareByDescending<android.net.wifi.ScanResult> { it.SSID == connected }.thenByDescending { it.level })
-            status.text = if (connected != null) "Connected to $connected" else if (results.isEmpty()) "Looking for networks…" else "Choose a network"
+            if (connected != null && wifiJoining && wifiCountdown == null) startWifiCountdown(status, connected)
+            if (connected != lastConnected && connected == null) cancelWifiCountdown()
+            lastConnected = connected
+            status.text = if (wifiCountdown != null) status.text
+                else if (connected != null) "Connected to $connected" else if (results.isEmpty()) "Looking for networks…" else "Choose a network"
             list.removeAllViews()
             results.take(30).forEach { sr ->
                 val caps = sr.capabilities ?: ""
@@ -499,6 +543,7 @@ class BitBloomActivity : BaseSetupWizardActivity() {
                             showRow.addView(text("Show password", 14f, muted).apply { setPadding(dp(8f), 0, 0, 0) })
                             addView(showRow)
                             addView(pill("Connect", true) {
+                                cancelWifiCountdown(); wifiJoining = true
                                 connect(wm, sr, pw.text.toString()) { refresh() }
                                 close()
                             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8f) })
@@ -507,7 +552,7 @@ class BitBloomActivity : BaseSetupWizardActivity() {
                                 getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.showSoftInput(pw, 0)
                             }, 250)
                         }
-                        else -> connect(wm, sr, null) { refresh() }
+                        else -> { cancelWifiCountdown(); wifiJoining = true; connect(wm, sr, null) { refresh() } }
                     }
                 })
             }
@@ -940,8 +985,41 @@ class BitBloomActivity : BaseSetupWizardActivity() {
         }
     }
 
+    // Wi-Fi: once you join a network the page waits 10 seconds (so the connection is really up
+    // before the Google page), counting down, then moves on by itself
+    private var wifiJoining = false
+    private var wifiCountdown: Runnable? = null
+
+    private fun startWifiCountdown(status: TextView, ssid: String) {
+        var left = 10
+        val r = object : Runnable {
+            override fun run() {
+                if (left <= 0) {
+                    wifiCountdown = null; wifiJoining = false
+                    nextAction(RESULT_OK)
+                    return
+                }
+                status.text = "Connected to $ssid · continuing in $left…"
+                left--
+                ticker.postDelayed(this, 1000)
+            }
+        }
+        wifiCountdown = r
+        ticker.post(r)
+    }
+
+    private fun cancelWifiCountdown() {
+        wifiCountdown?.let { ticker.removeCallbacks(it) }
+        wifiCountdown = null
+    }
+
     override fun onNextPressed() {
-        if (page == "BIT_GOOGLE") signIn() else super.onNextPressed()
+        when {
+            page == "BIT_GOOGLE" -> signIn()
+            // still settling: the countdown moves on by itself
+            page == "BIT_WIFI" && wifiCountdown != null -> toast("Finishing connecting…")
+            else -> super.onNextPressed()
+        }
     }
 
     private val addAccount = registerForActivityResult(
