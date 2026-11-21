@@ -30,6 +30,9 @@
     <uses-permission android:name="lineageos.permission.HARDWARE_ABSTRACTION_ACCESS" />
     <uses-permission android:name="android.permission.BACKUP" />
     <uses-permission android:name="android.permission.NETWORK_SETTINGS" />
+    <!-- bitDroid setup: our own Wi-Fi, location and PIN pages -->
+    <uses-permission android:name="android.permission.NETWORK_SETUP_WIZARD" />
+    <uses-permission android:name="android.permission.ACCESS_KEYGUARD_SECURE_STORAGE" />
     <uses-permission android:name="lineageos.permission.FINISH_SETUP" />
     <uses-permission android:name="lineageos.permission.WRITE_SETTINGS" />
     <uses-permission android:name="lineageos.permission.WRITE_SECURE_SETTINGS" />
@@ -309,7 +312,7 @@
             android:configChanges="mcc|mnc"
             android:immersive="true"
             android:exported="true"
-            android:windowSoftInputMode="stateAlwaysHidden">
+            android:windowSoftInputMode="stateAlwaysHidden|adjustResize">
             <intent-filter>
                 <action android:name="org.lineageos.setupwizard.BIT_HELLO" />
                 <action android:name="org.lineageos.setupwizard.BIT_YOURS" />
@@ -317,6 +320,11 @@
                 <action android:name="org.lineageos.setupwizard.BIT_FEATURES" />
                 <action android:name="org.lineageos.setupwizard.BIT_GOOGLE" />
                 <action android:name="org.lineageos.setupwizard.BIT_DONE" />
+                <action android:name="org.lineageos.setupwizard.BIT_LANG" />
+                <action android:name="org.lineageos.setupwizard.BIT_WIFI" />
+                <action android:name="org.lineageos.setupwizard.BIT_TIME" />
+                <action android:name="org.lineageos.setupwizard.BIT_PRIVACY" />
+                <action android:name="org.lineageos.setupwizard.BIT_LOCK" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
