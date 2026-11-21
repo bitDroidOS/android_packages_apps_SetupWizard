@@ -422,13 +422,14 @@ class BitBloomActivity : BaseSetupWizardActivity() {
     }
 
     /** A sheet that slides up over the page (Wi-Fi password, time zones). */
-    private fun sheet(root: FrameLayout, title: String, build: LinearLayout.(close: () -> Unit) -> Unit) {
+    private fun sheet(root: FrameLayout, title: String, center: Boolean = false, build: LinearLayout.(close: () -> Unit) -> Unit) {
         val scrim = FrameLayout(this).apply { setBackgroundColor(0xAA000000.toInt()); isClickable = true }
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(22f), dp(22f), dp(22f), dp(26f))
             background = GradientDrawable().apply {
-                cornerRadii = floatArrayOf(dp(32f).toFloat(), dp(32f).toFloat(), dp(32f).toFloat(), dp(32f).toFloat(), 0f, 0f, 0f, 0f)
+                val r = dp(32f).toFloat()
+                cornerRadii = if (center) floatArrayOf(r, r, r, r, r, r, r, r) else floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
                 setColor(0xFF1D1A26.toInt())
             }
             addView(text(title, 22f, Color.WHITE, true).apply { setPadding(0, 0, 0, dp(14f)) })
@@ -441,12 +442,30 @@ class BitBloomActivity : BaseSetupWizardActivity() {
         scrim.setOnClickListener { close() }
         card.isClickable = true
         card.build(close)
-        scrim.addView(card, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
+        scrim.addView(card, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+            if (center) Gravity.CENTER else Gravity.BOTTOM).apply { if (center) { leftMargin = dp(16f); rightMargin = dp(16f) } })
+        if (center) {
+            // keep the card above the keyboard: slide it up by however much the keyboard covers
+            scrim.setOnApplyWindowInsetsListener { _, ins ->
+                val ime = ins.getInsets(android.view.WindowInsets.Type.ime()).bottom
+                val loc = IntArray(2); card.getLocationOnScreen(loc)
+                val cardBottom = loc[1] - card.translationY + card.height
+                val screenH = resources.displayMetrics.heightPixels
+                val overlap = cardBottom - (screenH - ime) + dp(16f)
+                card.animate().translationY(if (ime > 0 && overlap > 0) -overlap else 0f).setDuration(180).start()
+                ins
+            }
+        }
         root.addView(scrim, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         scrim.alpha = 0f
         scrim.animate().alpha(1f).setDuration(180).start()
-        card.translationY = dp(400f).toFloat()
-        card.animate().translationY(0f).setInterpolator(OvershootInterpolator(0.8f)).setDuration(320).start()
+        if (center) {
+            card.scaleX = 0.85f; card.scaleY = 0.85f
+            card.animate().scaleX(1f).scaleY(1f).setInterpolator(OvershootInterpolator(1.5f)).setDuration(280).start()
+        } else {
+            card.translationY = dp(400f).toFloat()
+            card.animate().translationY(0f).setInterpolator(OvershootInterpolator(0.8f)).setDuration(320).start()
+        }
     }
 
     private fun toast(s: String) = android.widget.Toast.makeText(this, s, android.widget.Toast.LENGTH_SHORT).show()
@@ -456,26 +475,44 @@ class BitBloomActivity : BaseSetupWizardActivity() {
     private fun lang(root: FrameLayout) = page(root, 0, "Language", "Pick the language your phone speaks.") {
         val current = java.util.Locale.getDefault()
         val tags = runCatching { com.android.internal.app.LocalePicker.getSupportedLocales(context).toList() }
-            .getOrDefault(listOf("en-US", "es-US", "fr-FR", "de-DE", "it-IT", "pt-BR", "ja-JP", "ko-KR", "zh-CN"))
-        val locales = tags.map { java.util.Locale.forLanguageTag(it.replace('_', '-')) }
-            .filter { it.language.isNotEmpty() }
+            .getOrDefault(emptyList()) +
+            listOf("en-US", "es-US", "es-ES", "fr-FR", "de-DE", "it-IT", "pt-BR", "ja-JP", "ko-KR", "zh-CN", "ru-RU", "ar-EG", "hi-IN")
+        // every locale the phone has, minus the test ones, grouped by language
+        val all = tags.map { java.util.Locale.forLanguageTag(it.replace('_', '-')) }
+            .filter { it.language.length in 2..3 && it.country !in setOf("XA", "XB", "XC") }
             .distinctBy { it.toLanguageTag() }
-            .sortedBy { it.getDisplayName(it).lowercase() }
+        val byLang = all.groupBy { it.language }
+        // the one variant to use for each language: yours if it's that language, then your
+        // country's (es-US for Spanish in the US), then the usual home of the language
+        val home = mapOf("en" to "US", "es" to "US", "pt" to "BR", "fr" to "FR", "de" to "DE", "zh" to "CN", "ar" to "EG")
+        fun pick(lang: String): java.util.Locale {
+            val v = byLang[lang].orEmpty()
+            return v.firstOrNull { it.language == current.language && it.country == current.country }
+                ?: v.firstOrNull { it.country == current.country }
+                ?: v.firstOrNull { it.country == home[lang] }
+                ?: v.firstOrNull { it.country.isEmpty() }
+                ?: v.first()
+        }
+        fun native(l: java.util.Locale) = java.util.Locale(l.language).let { it.getDisplayLanguage(it) }.replaceFirstChar { it.titlecase(l) }
+        val pinned = listOf("en", "es")
+        val langs = byLang.keys.sortedWith(compareBy<String> { if (it in pinned) pinned.indexOf(it) else 99 }
+            .thenBy { native(java.util.Locale(it)).lowercase() })
         val search = field("Search languages")
         addView(search, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6f) })
         val list = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         addView(list)
         fun show(q: String) {
             list.removeAllViews()
-            val top = locales.filter { it.toLanguageTag() == current.toLanguageTag() }
-            val rest = locales.filter { it.toLanguageTag() != current.toLanguageTag() &&
-                (q.isEmpty() || it.getDisplayName(it).contains(q, true) || it.getDisplayName(current).contains(q, true)) }
-            (top + rest).take(if (q.isEmpty()) 60 else 200).forEach { l ->
-                val name = l.getDisplayName(l).replaceFirstChar { it.titlecase(l) }
-                val on = l.toLanguageTag() == current.toLanguageTag()
-                list.addView(card(l.language.take(2).uppercase(), name, l.getDisplayName(current), selected = on) {
+            langs.filter { l ->
+                q.isEmpty() || native(java.util.Locale(l)).contains(q, true) ||
+                    java.util.Locale(l).getDisplayLanguage(java.util.Locale.ENGLISH).contains(q, true)
+            }.forEach { l ->
+                val loc = pick(l)
+                val on = l == current.language
+                list.addView(card(l.uppercase().take(2), native(loc),
+                    java.util.Locale(l).getDisplayLanguage(java.util.Locale.ENGLISH), selected = on) {
                     runCatching { (application as SetupWizardApp).ignoreSimLocale = true }
-                    runCatching { com.android.internal.app.LocalePicker.updateLocale(l) }
+                    runCatching { com.android.internal.app.LocalePicker.updateLocale(loc) }
                 })
             }
         }
@@ -526,7 +563,7 @@ class BitBloomActivity : BaseSetupWizardActivity() {
                     when {
                         caps.contains("EAP") || caps.contains("WEP") ->
                             runCatching { startActivity(Intent("android.net.wifi.PICK_WIFI_NETWORK")) }
-                        secured -> sheet(root, sr.SSID) { close ->
+                        secured -> sheet(root, sr.SSID, center = true) { close ->
                             val pw = field("Password", password = true)
                             addView(pw)
                             val showRow = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(6f), dp(8f), 0, dp(8f)) }
