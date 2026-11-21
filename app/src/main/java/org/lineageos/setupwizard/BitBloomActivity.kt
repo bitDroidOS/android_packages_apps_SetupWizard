@@ -103,6 +103,8 @@ class BitBloomActivity : BaseSetupWizardActivity() {
     }
 
     override fun onDestroy() {
+        bioSession?.cancel()
+        bioSession = null
         spinners.forEach { it.cancel() }
         ticker.removeCallbacksAndMessages(null)
         receivers.forEach { runCatching { unregisterReceiver(it) } }
@@ -638,17 +640,32 @@ class BitBloomActivity : BaseSetupWizardActivity() {
         getSystemService(android.app.KeyguardManager::class.java).isDeviceSecure
     }.getOrDefault(false)
 
-    private fun lock(root: FrameLayout) = page(root, 5, "Screen lock", if (isSecure())
-            "Your phone is protected. Add your fingerprint and face for quick unlocks."
-        else "Make a PIN to protect your phone. Then add your fingerprint and face.") {
-        if (isSecure()) {
+    // the PIN made (or typed) on this page, kept in memory only while setup runs, so fingerprint
+    // and face can be added on our own pages without asking for it again
+    private var setPin: String? = null
+    private var fpDone = false
+    private var faceDone = false
+    private var bioSession: org.lineageos.setupwizard.util.BitBiometrics.Session? = null
+
+    private fun rebuildLock(root: FrameLayout) { root.removeAllViews(); lock(root) }
+
+    private fun lock(root: FrameLayout) = page(root, 5, "Screen lock", when {
+            isSecure() && setPin != null -> "Your phone is protected. Add your fingerprint and face for quick unlocks."
+            isSecure() -> "Enter your PIN to add your fingerprint and face."
+            else -> "Make a PIN to protect your phone. Then add your fingerprint and face."
+        }) {
+        if (isSecure() && setPin != null) {
             addView(FrameLayout(context).apply {
                 addView(cookie(150, accent, content = text("✓", 54f, onAccent, true)), FrameLayout.LayoutParams(dp(150f), dp(150f), Gravity.CENTER))
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(180f)))
-            addView(card("☝", "Fingerprint and face", "Unlock with a touch or a look") {
-                runCatching { biometric.launch(Intent(Settings.ACTION_BIOMETRIC_ENROLL)) }
-                    .onFailure { toast("You can add them later in Settings › Security") }
-            })
+            if (getSystemService(android.hardware.fingerprint.FingerprintManager::class.java)?.isHardwareDetected == true) {
+                addView(card("☝", if (fpDone) "Fingerprint added" else "Add fingerprint",
+                    if (fpDone) "Tap to add another finger" else "Unlock with a touch", selected = fpDone) { fingerprintFlow(root) })
+            }
+            if (org.lineageos.setupwizard.util.BitBiometrics.hasFace(this@BitBloomActivity)) {
+                addView(card("☺", if (faceDone) "Face added" else "Add face",
+                    if (faceDone) "You're all set" else "Unlock with a look", selected = faceDone) { if (!faceDone) faceFlow(root) })
+            }
             return@page
         }
         var first: String? = null
@@ -676,6 +693,7 @@ class BitBloomActivity : BaseSetupWizardActivity() {
         fun submit() {
             val pin = entered.toString()
             if (pin.length < 4) { shake(); return }
+            if (isSecure()) { setPin = pin; rebuildLock(root); return }
             if (first == null) {
                 first = pin; entered.clear(); drawDots(); prompt.text = "Enter it again to confirm"
                 return
@@ -693,7 +711,8 @@ class BitBloomActivity : BaseSetupWizardActivity() {
             }.getOrDefault(false)
             if (ok) {
                 window.decorView.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
-                recreate()
+                setPin = pin
+                rebuildLock(root)
             } else {
                 // our own PIN pad couldn't save it: fall back to Android's screen lock setup
                 runCatching { biometric.launch(Intent("com.android.settings.SETUP_LOCK_SCREEN")) }
@@ -732,6 +751,144 @@ class BitBloomActivity : BaseSetupWizardActivity() {
         addView(pill("Pattern or password instead", false) {
             runCatching { biometric.launch(Intent("com.android.settings.SETUP_LOCK_SCREEN")) }
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10f) })
+    }
+
+    // Fingerprint and face, on our own pages -----------------------------------
+
+    private fun androidEnroll() {
+        runCatching { biometric.launch(Intent(Settings.ACTION_BIOMETRIC_ENROLL)) }
+            .onFailure { toast("You can add them later in Settings › Security") }
+    }
+
+    /** A full-screen Bloom overlay for an enrollment, with a Cancel pill up top. */
+    private fun enrollScreen(root: FrameLayout, title: String, sub: String, onCancel: () -> Unit): Triple<FrameLayout, TextView, TextView> {
+        val over = FrameLayout(this).apply { setBackgroundColor(0xF20E0B16.toInt()); isClickable = true }
+        val head = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(24f), dp(64f), dp(24f), 0) }
+        val t = text(title, 31f, Color.WHITE, true)
+        val h = text(sub, 15f, muted).apply { setPadding(0, dp(8f), 0, 0) }
+        head.addView(t); head.addView(h)
+        over.addView(head, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        over.addView(pill("Cancel", false) { onCancel() }.apply { minHeight = dp(44f); setPadding(dp(18f), 0, dp(18f), 0) },
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END).apply {
+                topMargin = dp(14f); rightMargin = dp(14f)
+            })
+        root.addView(over, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        over.alpha = 0f
+        over.animate().alpha(1f).setDuration(220).start()
+        return Triple(over, t, h)
+    }
+
+    private fun celebrate(over: FrameLayout, title: TextView, help: TextView, what: String, onDone: () -> Unit) {
+        title.text = "$what added"
+        help.text = "Nice. That's all it takes."
+        window.decorView.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+        val check = cookie(160, accent, content = text("✓", 60f, onAccent, true))
+        over.addView(check, FrameLayout.LayoutParams(dp(160f), dp(160f), Gravity.CENTER))
+        check.scaleX = 0.2f; check.scaleY = 0.2f
+        check.animate().scaleX(1f).scaleY(1f).setInterpolator(OvershootInterpolator(2.5f)).setDuration(600).start()
+        over.addView(pill("Done", true) { onDone() }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM).apply {
+            leftMargin = dp(24f); rightMargin = dp(24f); bottomMargin = dp(34f)
+        })
+    }
+
+    private fun fingerprintFlow(root: FrameLayout) {
+        val pin = setPin ?: return androidEnroll()
+        lateinit var over: FrameLayout
+        val close = { bioSession?.cancel(); bioSession = null; root.removeView(over) }
+        val (o, title, help) = enrollScreen(root, "Touch the sensor", "Lift and touch again until the flower fills in.") { close() }
+        over = o
+        val ring = org.lineageos.setupwizard.util.BloomProgressView(this, accent, tonal)
+        val loc = org.lineageos.setupwizard.util.BitBiometrics.sensorLocation(this)
+        val size = maxOf(dp(220f), ((loc?.third ?: 0f) * 5f).toInt())
+        over.addView(ring, FrameLayout.LayoutParams(size, size))
+        over.post {
+            val at = IntArray(2); over.getLocationOnScreen(at)
+            val cx = (loc?.first ?: (over.width / 2f + at[0])) - at[0]
+            val cy = (loc?.second ?: (over.height * 0.62f + at[1])) - at[1]
+            ring.x = cx - size / 2f
+            ring.y = cy - size / 2f
+            ring.scaleX = 0.4f; ring.scaleY = 0.4f
+            ring.animate().scaleX(1f).scaleY(1f).setInterpolator(OvershootInterpolator(1.6f)).setDuration(500).start()
+        }
+        bioSession = org.lineageos.setupwizard.util.BitBiometrics.enrollFingerprint(this, pin, android.os.UserHandle.myUserId(),
+            object : org.lineageos.setupwizard.util.BitBiometrics.Listener {
+                override fun onProgress(done: Int, total: Int) {
+                    ring.animate().cancel()
+                    ring.progress = done / total.toFloat()
+                    ring.scaleX = 0.9f; ring.scaleY = 0.9f
+                    ring.animate().scaleX(1f).scaleY(1f).setInterpolator(OvershootInterpolator(3f)).setDuration(260).start()
+                    ring.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                    help.text = if (done < total / 2) "Keep going. Move your finger a little each time." else "Almost there. Now the edges of your finger."
+                }
+                override fun onHelp(message: CharSequence) { help.text = message }
+                override fun onError(message: CharSequence) {
+                    if (bioSession == null && over.parent == null) return
+                    close()
+                    if (message == "fallback") androidEnroll() else toast(message.toString())
+                }
+                override fun onFinished() {
+                    bioSession = null
+                    fpDone = true
+                    ring.animate().alpha(0f).setDuration(200).start()
+                    celebrate(over, title, help, "Fingerprint") { root.removeView(over); rebuildLock(root) }
+                }
+            })
+        if (bioSession == null) { root.removeView(over); toast("Using Android's fingerprint setup"); androidEnroll() }
+    }
+
+    private fun faceFlow(root: FrameLayout) {
+        val pin = setPin ?: return androidEnroll()
+        lateinit var over: FrameLayout
+        val close = { bioSession?.cancel(); bioSession = null; root.removeView(over) }
+        val (o, title, help) = enrollScreen(root, "Look at the camera", "Slowly move your head in a circle until the flower fills in.") { close() }
+        over = o
+        val size = dp(300f)
+        val ring = org.lineageos.setupwizard.util.BloomProgressView(this, accent, tonal)
+        val frame = FrameLayout(this)
+        frame.addView(ring, FrameLayout.LayoutParams(size, size, Gravity.CENTER))
+        val cam = android.view.TextureView(this)
+        val camSize = (size * 0.6f).toInt()
+        cam.outlineProvider = object : android.view.ViewOutlineProvider() {
+            override fun getOutline(v: View, out: android.graphics.Outline) {
+                out.setPath(org.lineageos.setupwizard.util.BloomShapes.cookiePath(v.width / 2f, v.height / 2f, minOf(v.width, v.height) / 2f, 9, 0.05f))
+            }
+        }
+        cam.clipToOutline = true
+        frame.addView(cam, FrameLayout.LayoutParams(camSize, camSize, Gravity.CENTER))
+        over.addView(frame, FrameLayout.LayoutParams(size, size, Gravity.CENTER))
+        val listener = object : org.lineageos.setupwizard.util.BitBiometrics.Listener {
+            override fun onProgress(done: Int, total: Int) {
+                ring.progress = done / total.toFloat()
+                frame.scaleX = 0.96f; frame.scaleY = 0.96f
+                frame.animate().scaleX(1f).scaleY(1f).setInterpolator(OvershootInterpolator(3f)).setDuration(260).start()
+            }
+            override fun onHelp(message: CharSequence) { help.text = message }
+            override fun onError(message: CharSequence) {
+                if (bioSession == null && over.parent == null) return
+                close()
+                if (message == "fallback") androidEnroll() else toast(message.toString())
+            }
+            override fun onFinished() {
+                bioSession = null
+                faceDone = true
+                frame.animate().alpha(0f).setDuration(200).start()
+                celebrate(over, title, help, "Face") { root.removeView(over); rebuildLock(root) }
+            }
+        }
+        fun start(surface: android.view.Surface?) {
+            if (bioSession != null) return
+            bioSession = org.lineageos.setupwizard.util.BitBiometrics.enrollFace(this, pin, android.os.UserHandle.myUserId(), surface, listener)
+            if (bioSession == null) { root.removeView(over); toast("Using Android's face setup"); androidEnroll() }
+        }
+        cam.surfaceTextureListener = object : android.view.TextureView.SurfaceTextureListener {
+            override fun onSurfaceTextureAvailable(st: android.graphics.SurfaceTexture, w: Int, h: Int) {
+                st.setDefaultBufferSize(640, 480)
+                start(android.view.Surface(st))
+            }
+            override fun onSurfaceTextureSizeChanged(st: android.graphics.SurfaceTexture, w: Int, h: Int) {}
+            override fun onSurfaceTextureDestroyed(st: android.graphics.SurfaceTexture) = true
+            override fun onSurfaceTextureUpdated(st: android.graphics.SurfaceTexture) {}
+        }
     }
 
     override fun onNextPressed() {
