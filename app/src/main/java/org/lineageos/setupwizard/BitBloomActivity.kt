@@ -158,6 +158,25 @@ class BitBloomActivity : BaseSetupWizardActivity() {
         setOnClickListener { it.performHapticFeedback(HapticFeedbackConstants.CONFIRM); onClick() }
     }
 
+    /** Round back arrow (goes to the previous setup page). */
+    private fun backButton(onBack: (() -> Unit)? = null) = text("←", 22f, Color.WHITE, true).apply {
+        gravity = Gravity.CENTER
+        background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(tonal) }
+        contentDescription = "Back"
+        setOnTouchListener { v, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> v.animate().scaleX(0.88f).scaleY(0.88f).setDuration(80).start()
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
+                    v.animate().scaleX(1f).scaleY(1f).setInterpolator(OvershootInterpolator(3f)).setDuration(220).start()
+            }
+            false
+        }
+        setOnClickListener {
+            it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            if (onBack != null) onBack() else onBackPressedDispatcher.onBackPressed()
+        }
+    }
+
     private fun dots(index: Int, count: Int = 9) = LinearLayout(this).apply {
         gravity = Gravity.CENTER
         for (k in 0 until count) addView(View(context).apply {
@@ -171,7 +190,8 @@ class BitBloomActivity : BaseSetupWizardActivity() {
     /** Header, scrolling content and a footer with dots, Skip and Next. */
     private fun page(root: FrameLayout, index: Int, title: String, sub: String, next: String = "Next",
                      skip: Boolean = true, build: LinearLayout.() -> Unit) {
-        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(24f), dp(64f), dp(24f), 0) }
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(24f), dp(18f), dp(24f), 0) }
+        col.addView(backButton(), LinearLayout.LayoutParams(dp(46f), dp(46f)).apply { bottomMargin = dp(6f) })
         col.addView(text(title, 31f, Color.WHITE, true))
         col.addView(text(sub, 15f, muted).apply { setPadding(0, dp(8f), 0, dp(16f)) })
         val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -729,7 +749,7 @@ class BitBloomActivity : BaseSetupWizardActivity() {
                 rebuildLock(root)
             } else {
                 // our own PIN pad couldn't save it: fall back to Android's screen lock setup
-                runCatching { biometric.launch(Intent("com.android.settings.SETUP_LOCK_SCREEN")) }
+                runCatching { biometric.launch(decorateIntent(Intent("com.android.settings.SETUP_LOCK_SCREEN"))) }
             }
         }
         val pad = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; setPadding(0, dp(6f), 0, 0) }
@@ -763,21 +783,22 @@ class BitBloomActivity : BaseSetupWizardActivity() {
         }
         addView(pad)
         addView(pill("Pattern or password instead", false) {
-            runCatching { biometric.launch(Intent("com.android.settings.SETUP_LOCK_SCREEN")) }
+            runCatching { biometric.launch(decorateIntent(Intent("com.android.settings.SETUP_LOCK_SCREEN"))) }
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10f) })
     }
 
     // Fingerprint and face, on our own pages -----------------------------------
 
     private fun androidEnroll() {
-        runCatching { biometric.launch(Intent(Settings.ACTION_BIOMETRIC_ENROLL)) }
+        runCatching { biometric.launch(decorateIntent(Intent(Settings.ACTION_BIOMETRIC_ENROLL))) }
             .onFailure { toast("You can add them later in Settings › Security") }
     }
 
     /** A full-screen Bloom overlay for an enrollment, with a Cancel pill up top. */
     private fun enrollScreen(root: FrameLayout, title: String, sub: String, onCancel: () -> Unit): Triple<FrameLayout, TextView, TextView> {
         val over = FrameLayout(this).apply { setBackgroundColor(0xF20E0B16.toInt()); isClickable = true }
-        val head = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(24f), dp(64f), dp(24f), 0) }
+        val head = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(24f), dp(18f), dp(24f), 0) }
+        head.addView(backButton { onCancel() }, LinearLayout.LayoutParams(dp(46f), dp(46f)).apply { bottomMargin = dp(6f) })
         val t = text(title, 31f, Color.WHITE, true)
         val h = text(sub, 15f, muted).apply { setPadding(0, dp(8f), 0, 0) }
         head.addView(t); head.addView(h)
@@ -806,6 +827,22 @@ class BitBloomActivity : BaseSetupWizardActivity() {
     }
 
     private fun fingerprintFlow(root: FrameLayout) {
+        runCatching { fingerprintFlowInner(root) }.onFailure {
+            android.util.Log.e("BitBloom", "fingerprint page", it)
+            bioSession?.cancel(); bioSession = null
+            rebuildLock(root); androidEnroll()
+        }
+    }
+
+    private fun faceFlow(root: FrameLayout) {
+        runCatching { faceFlowInner(root) }.onFailure {
+            android.util.Log.e("BitBloom", "face page", it)
+            bioSession?.cancel(); bioSession = null
+            rebuildLock(root); androidEnroll()
+        }
+    }
+
+    private fun fingerprintFlowInner(root: FrameLayout) {
         val pin = setPin ?: return androidEnroll()
         lateinit var over: FrameLayout
         val close = { bioSession?.cancel(); bioSession = null; root.removeView(over) }
@@ -849,7 +886,7 @@ class BitBloomActivity : BaseSetupWizardActivity() {
         if (bioSession == null) { root.removeView(over); toast("Using Android's fingerprint setup"); androidEnroll() }
     }
 
-    private fun faceFlow(root: FrameLayout) {
+    private fun faceFlowInner(root: FrameLayout) {
         val pin = setPin ?: return androidEnroll()
         lateinit var over: FrameLayout
         val close = { bioSession?.cancel(); bioSession = null; root.removeView(over) }

@@ -312,7 +312,8 @@
         <activity
             android:name=".BitBloomActivity"
             android:label="@string/activity_label_empty"
-            android:configChanges="mcc|mnc"
+            android:theme="@style/Theme.Setup.Bloom"
+            android:configChanges="mcc|mnc|keyboard|keyboardHidden|navigation|orientation|screenSize|smallestScreenSize|screenLayout|density|fontScale"
             android:immersive="true"
             android:exported="true"
             android:windowSoftInputMode="stateAlwaysHidden|adjustResize">
