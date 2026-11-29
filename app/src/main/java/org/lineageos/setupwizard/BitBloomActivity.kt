@@ -123,6 +123,15 @@ class BitBloomActivity : BaseSetupWizardActivity() {
     )
 
     private fun goBack() {
+        // bitDroid: every page opens the next one on top of itself, so the page before is still
+        // right underneath. Closing this one shows it again, exactly as you left it.
+        if (!isTaskRoot) {
+            setResult(RESULT_CANCELED, Intent().putExtra("onBackPressed", true))
+            finish()
+            @Suppress("DEPRECATION")
+            overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+            return
+        }
         val bundle = intent?.getBundleExtra(EXTRA_WIZARD_BUNDLE)
         val here = bundle?.getString(EXTRA_ACTION_ID)
         var prev = here?.let { previousOf[it] }
@@ -230,7 +239,8 @@ class BitBloomActivity : BaseSetupWizardActivity() {
     private fun page(root: FrameLayout, index: Int, title: String, sub: String, next: String = "Next",
                      skip: Boolean = true, build: LinearLayout.() -> Unit) {
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(24f), dp(18f), dp(24f), 0) }
-        col.addView(backButton(), LinearLayout.LayoutParams(dp(46f), dp(46f)).apply { bottomMargin = dp(6f) })
+        // (the back button lives in the footer now, next to Skip and Next)
+        col.addView(View(this), LinearLayout.LayoutParams(1, dp(28f)))
         col.addView(text(title, 31f, Color.WHITE, true))
         col.addView(text(sub, 15f, muted).apply { setPadding(0, dp(8f), 0, dp(16f)) })
         val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -238,7 +248,8 @@ class BitBloomActivity : BaseSetupWizardActivity() {
         col.addView(ScrollView(this).apply { addView(body); isVerticalScrollBarEnabled = false },
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         col.addView(dots(index), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(20f)).apply { topMargin = dp(10f) })
-        val row = LinearLayout(this).apply { setPadding(0, dp(12f), 0, dp(30f)) }
+        val row = LinearLayout(this).apply { setPadding(0, dp(12f), 0, dp(30f)); gravity = Gravity.CENTER_VERTICAL }
+        if (page != "BIT_HELLO") row.addView(backButton(), LinearLayout.LayoutParams(dp(52f), dp(52f)).apply { marginEnd = dp(10f) })
         if (skip) row.addView(pill("Skip", false) { onSkipPressed() }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         else row.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
         row.addView(pill(next, true) { onNextPressed() }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.4f))
