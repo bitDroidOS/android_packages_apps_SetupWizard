@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- bitDroid Bloom setup pages: dark from the very first frame (no light flash between pages),
+     and a soft fade between pages instead of the stock slide. -->
+<resources>
+    <style name="Theme.Setup.Bloom" parent="@style/Theme.Setup">
+        <item name="android:windowBackground">@color/bit_bloom_ink</item>
+        <item name="android:colorBackground">@color/bit_bloom_ink</item>
+        <item name="android:windowAnimationStyle">@style/BitBloomPageAnim</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+    </style>
+    <style name="BitBloomPageAnim" parent="@android:style/Animation.Activity">
+        <item name="android:activityOpenEnterAnimation">@android:anim/fade_in</item>
+        <item name="android:activityOpenExitAnimation">@android:anim/fade_out</item>
+        <item name="android:activityCloseEnterAnimation">@android:anim/fade_in</item>
+        <item name="android:activityCloseExitAnimation">@android:anim/fade_out</item>
+    </style>
+    <color name="bit_bloom_ink">#FF141020</color>
+</resources>
